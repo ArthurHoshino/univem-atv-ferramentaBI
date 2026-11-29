@@ -1,0 +1,6 @@
+id_pedido,data_pedido,cliente,cidade,regiao,valor_liquido,quantidade,vendedor
+2001,2026-10-01,Amanda Silva,São Paulo,Sudeste,150.00,2,Lucas
+2002,2026-10-02,Bruno Costa,Curitiba,Sul,320.50,1,Mariana
+2003,2026-10-03,Carla Dias,Belo Horizonte,Sudeste,89.90,3,Lucas
+2004,2026-10-04,Daniel Rocha,Salvador,Nordeste,450.00,1,Mariana
+2005,2026-10-05,Eduardo Lima,Brasília,Centro-Oeste,210.00,2,Lucas

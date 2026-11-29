@@ -1,0 +1,8 @@
+id_pedido;Data da Venda;Cliente;Cidade;Valor (R$);Qtd;Vendedor
+1001;03/10/2026;Maria Souza;São Paulo;R$ 1.250,50;2;ana
+1002;2026-10-04;MARIA SOUZA;sao paulo;980,00;1;Ana
+1003;5 de out. 2026;João Lima;Marília;1.099,9;3;CARLOS
+1004;05/10/26;joao lima;Marilia;N/A;1;carlos
+1005;07-10-2026;Pedro Alves;Bauru;R$ 450;;Ana
+1003;5 de out. 2026;João Lima;Marília;1.099,9;3;CARLOS
+1006;08/10/2026;Lucas Prado;Campinas;R$ 320,00;1;Carlos

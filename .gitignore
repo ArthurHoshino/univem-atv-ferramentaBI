@@ -1,0 +1,36 @@
+# Ambiente virtual e Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Backups e arquivos temporários
+app_final_backup.py
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Pastas duplicadas e saídas geradas em tempo de execução
+mvp/
+dados_publicados/
+
+# Artefatos de dados gerados pelos scripts de pipeline
+dados_vendas_cafes_bruto.csv
+dados_vendas_cafes_tratado.csv
+dw_grao_nobre.db
+
+# Documentos locais / opcionais (roteiros de banca, entrega parcial e enunciado)
+APRESENTACAO_FINAL.md
+APRESENTACAO_MVP.md
+ROTEIRO_APRESENTACAO_BANCA.md
+RELATORIO_ENTREGA_PARCIAL_OUTUBRO.md
+desafio_extra_etl_inteligente_bi.pdf
