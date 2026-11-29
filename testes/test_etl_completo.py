@@ -257,6 +257,42 @@ class TestETLInteligente(unittest.TestCase):
         self.assertFalse(res["sucesso"])
         self.assertIn("IMPOSSÍVEL", res["resposta_ia"])
 
+    def test_24_duplicatas_escolha_usuario_e9(self):
+        df = pd.DataFrame({
+            "id_pedido": [1001, 1002, 1002],
+            "valor": ["100,00", "200,00", "200,00"],
+        })
+        df_sem_dup, logs_rem = executar_pipeline_etl_automatico(df, remover_duplicatas=True)
+        self.assertEqual(len(df_sem_dup), 2)
+        self.assertTrue(any("Remoção de Linhas Duplicadas" in l["regra"] for l in logs_rem))
+
+        df_com_dup, logs_mant = executar_pipeline_etl_automatico(df, remover_duplicatas=False)
+        self.assertEqual(len(df_com_dup), 3)
+        self.assertTrue(any("Mantidas" in l["regra"] for l in logs_mant))
+
+    def test_25_motor_regras_escopo_fonte_r4(self):
+        motor = MotorRegrasUsuario()
+        motor.adicionar_regra(
+            "mapear_valor",
+            "Regra apenas vendas",
+            {"coluna": "cidade", "de": "SP", "para": "São Paulo"},
+            fonte="vendas.csv",
+        )
+        motor.adicionar_regra(
+            "mapear_valor",
+            "Regra global",
+            {"coluna": "cidade", "de": "RJ", "para": "Rio de Janeiro"},
+            fonte="todas",
+        )
+        df_vendas = pd.DataFrame({"cidade": ["SP", "RJ"]})
+        df_cidades = pd.DataFrame({"cidade": ["SP", "RJ"]})
+
+        v_out, _ = motor.aplicar_todas(df_vendas, nome_fonte="vendas.csv")
+        c_out, _ = motor.aplicar_todas(df_cidades, nome_fonte="cidades.xlsx")
+
+        self.assertEqual(v_out["cidade"].tolist(), ["São Paulo", "Rio de Janeiro"])
+        self.assertEqual(c_out["cidade"].tolist(), ["SP", "Rio de Janeiro"])
+
 
 if __name__ == "__main__":
     unittest.main()

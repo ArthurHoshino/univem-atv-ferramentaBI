@@ -3,8 +3,8 @@
 **Curso:** Bacharelado em Ciência da Computação (BCC) & Bacharelado em Sistemas de Informação (BSI)  
 **Disciplina:** Business Intelligence (Inteligência de Negócios)  
 **Projeto:** Plataforma Analítica D2C — Grão Nobre Cafés Especiais  
-**Versão:** 2.0 (Entrega Consolidada de Novembro)  
-**Status dos Níveis:** Bronze (40/40), Prata (30/30), Ouro (30/30), Bônus (+20 pts: B1, B2, B4, B5) — **120 / 100 Pontos**
+**Versão:** 3.0 (Entrega Consolidada de Novembro — Arquitetura Modular `st.navigation`)  
+**Status dos Níveis:** Bronze (40/40), Prata (30/30), Ouro (30/30), Bônus (+10 pts: B1 e B2) — **110 / 100 Pontos**
 
 ---
 
@@ -35,24 +35,15 @@ O módulo de **ETL Inteligente & Assistente IA** atua como a porta de entrada (*
 
 ## 2. ARQUITETURA DUAL-ENGINE DO CHATBOT & SEPARAÇÃO VISUAL
 
-Para garantir **máxima claridade visual** e **robustez acadêmica**, o sistema foi arquitetado com separação estrita de responsabilidades em duas telas dedicadas de entrada:
+Para garantir **máxima claridade visual** e **robustez acadêmica**, o sistema utiliza roteamento nativo `st.navigation` (`app_final.py`) separando o **Hub Inicial** (`pages_bi/home.py`), o **Estúdio de ETL & Copilot IA** (`pages_bi/etl_studio.py`) e o **Dashboard Executivo** (`pages_bi/dashboard.py`).
 
-### 2.1. Tela 1: `💬 Copilot IA & Chatbot ETL` (Espaço Conversacional Dedicado)
-- **Interface Focada:** Dedicada integralmente ao diálogo com o analista, inspirada nos padrões modernos de Copilot (Claude / ChatGPT).
-- **Dual-Engine (IA Real vs Offline):**
-  1. **IA Generativa Real (Google Gemini 2.5 Flash):** Integrada via biblioteca oficial `google-genai`. Quando uma chave de API for fornecida (via campo interativo na interface ou variável de ambiente), o modelo processa qualquer texto livre, comandos coloquiais e perguntas analíticas complexas, retornando objetos JSON estruturados.
-  2. **Motor Semântico Local (PLN Offline):** Caso a aplicação esteja sem internet ou sem chave de API, o motor comuta automaticamente para regras determinísticas de processamento de linguagem natural e extração semântica, respondendo sobre estatísticas da base, nulos e executando transformações sem qualquer dependência externa.
-- **Painel Lateral de Controle:** Exibe em tempo real o status de conexão da IA, sugestões proativas (B1), prévia comparativa de antes/depois de regras pendentes e sincronização para o Dashboard.
+### 2.1. Dual-Engine do Copilot IA (`etl_core/assistente_ia.py`)
+1. **IA Generativa Real (Google Gemini):** Integrada via biblioteca oficial `google-genai` (priorizando `gemini-3.8-flash` com fallback em cascata). Quando uma chave de API é informada na interface ou via `GEMINI_API_KEY`, o modelo interpreta linguagem natural livre e retorna propostas de regras estruturadas em JSON.
+2. **Motor Semântico Local (PLN Offline):** Caso a aplicação esteja sem internet ou sem chave de API, o motor comuta automaticamente para regras determinísticas de PLN, respondendo sobre estatísticas, completude e propondo transformações sem depender de serviços externos.
 
-### 2.2. Tela 2: `⚙️ Ingestão & Qualidade de Dados` (Espaço de Engenharia de Dados)
-- Desacoplada do chat para evitar poluição visual.
-- Concentra a carga de arquivos (CSV e XLSX), ações rápidas com arquivos sujos de demonstração, **Log de Transformações Automáticas** (E1-E9), **Construtor Visual de Regras com exportação/importação JSON** (R1-R5) e o **Painel Completo de Análise de Completude** (C1-C6).
+### 2.2. Regras de ETL Implementadas & Decisões de Projeto
 
----
-
-## 2. REGRAS DE ETL IMPLEMENTADAS & DECISÕES DE PROJETO
-
-### 2.1. Tratamento e Desambiguação de Datas (Requisito E1)
+#### 2.2.1. Tratamento e Desambiguação de Datas (Requisito E1)
 * **Formatos Suportados:**
   1. Brasileiro padrão: `DD/MM/AAAA` (ex: `03/10/2026`);
   2. Padrão ISO 8601: `AAAA-MM-DD` (ex: `2026-10-04`);
@@ -168,13 +159,18 @@ A aplicação inspeciona o esquema e os dados carregados em tempo de execução,
 | **TC-09** | `"N/A"` na coluna de valor | Nulo customizado + Imputação Média (E5, R1) | Substituído pela média da coluna ($1.025,10) | `1025.10` calculado com sucesso | **PASSOU** |
 | **TC-10** | Join `vendas` $\times$ `cidades` | Integridade relacional (C5) | 1 órfão identificado: Campinas (16,7%) | 1 órfão (`Campinas`), 16.7% parcial | **PASSOU** |
 
-*Nota: A suíte automatizada `testes/test_etl_completo.py` conta com **18 testes unitários** executados via framework standard `unittest` com 100% de sucesso em 0.02s.*
+*Nota: A suíte automatizada `testes/test_etl_completo.py` conta com **25 testes unitários** executados via framework padrão `unittest` com 100% de sucesso (< 1s).*
 
 ---
 
-## 6. DOCUMENTAÇÃO DO USO DE IA & LIÇÕES APRENDIDAS
+## 6. LIMITAÇÕES CONHECIDAS & DOCUMENTAÇÃO DO USO DE IA
 
-### 6.1. Ferramentas Empregadas & Principais Prompts
+### 6.1. Limitações Conhecidas
+* **Volume extremo de dados (B3):** O upload está limitado a 50 MB e processado em memória com `pandas`, sem paginação em disco ou barra de progresso para arquivos acima de 100 mil linhas.
+* **Modo Offline vs. IA Generativa:** Sem chave de API do Gemini, o chat opera pelo motor semântico local, que cobre comandos estruturados e consultas de completude, mas não substitui a compreensão irrestrita de um LLM.
+* **Histórico de versões e inconsistências avançadas (B4/B5):** Embora a camada Bronze permaneça intacta e as regras possam ser pausadas/removidas com recomputação idempotente, ainda não há pilha explícita de Desfazer/Refazer nem alerta dedicado de datas futuras/valores negativos na interface.
+
+### 6.2. Ferramentas Empregadas & Principais Prompts
 * **Modelos Utilizados:** Gemini 2.5 Flash / Pro (via Antigravity Engine) para arquitetura de código, regex de normalização e desenho da interface Streamlit.
 * **Exemplo de Prompt Utilizado:**
   > *"Escreva uma função pura em Python que receba strings de datas em pt-BR contendo formatos mistos (ex: '5 de out. 2026', '03/10/2026', '2026-10-04', '05/10/26') e números seriais do Excel, retornando um pd.Timestamp padronizado e tratando ambiguidades pela convenção brasileira."*

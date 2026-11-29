@@ -2,6 +2,13 @@
 
 Plataforma completa de **Business Intelligence (BI)** desenvolvida para o estudo de caso **Grão Nobre Cafés Especiais D2C**, integrando um **Data Warehouse em Esquema Estrela (SQLite)**, um **Estúdio de ETL Inteligente com Copilot IA (Google Gemini + fallback offline)** e um **Dashboard Executivo Multidimensional** em Streamlit.
 
+### Integrantes
+- Arthur Osaka Hoshino
+- Fernando Manso Isaac
+- Guilherme Silva Piantamar
+- João Henrique Guimarães da Silva
+- Nikolas Dalton Perassoli Varella
+
 ---
 
 ## 🎯 Principais Funcionalidades
