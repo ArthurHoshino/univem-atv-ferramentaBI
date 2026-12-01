@@ -10,7 +10,7 @@
 **Empresa Analisada:** Grão Nobre Cafés Especiais D2C  
 **Equipe de Desenvolvimento:** Grupo de até 5 integrantes  
 **Stack Tecnológica:** Python 3.12, Streamlit, SQLite 3 (Data Warehouse Star Schema), Pandas, Plotly Express/Graph Objects  
-**Repositório Local:** `/home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal`  
+**Diretório Raiz do Projeto:** `./`  
 **Portas de Execução:** MVP na porta `8501` | Versão Final na porta `8502`
 
 ---
@@ -47,7 +47,7 @@ Apesar do crescimento consistente do faturamento bruto, a diretoria convivia com
 ## 🗄️ SEÇÃO 2: ENGENHARIA DE DADOS, METADADOS E QUALIDADE
 
 ### 2.1 Metodologia de Geração de Dados
-Os dados brutos foram gerados por meio do script [gerar_dados.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/gerar_dados.py), utilizando parâmetros determinísticos (`random.seed(42)` e `np.random.seed(42)`). A base bruta resultante, [dados_vendas_cafes_bruto.csv](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/dados_vendas_cafes_bruto.csv), totalizou **1.256 registros transacionais** distribuídos nos 12 meses do ano de 2023.
+Os dados brutos foram gerados por meio do script [gerar_dados.py](./gerar_dados.py), utilizando parâmetros determinísticos (`random.seed(42)` e `np.random.seed(42)`). A base bruta resultante, [dados_vendas_cafes_bruto.csv](./dados_vendas_cafes_bruto.csv), totalizou **1.256 registros transacionais** distribuídos nos 12 meses do ano de 2023.
 
 ### 2.2 Dicionário de Metadados da Base Bruta
 
@@ -72,7 +72,7 @@ Os dados brutos foram gerados por meio do script [gerar_dados.py](file:///home/s
 | `forma_pagamento`| `object` | `category` | Dimensão Pagamento| Meio de liquidação da compra. |
 
 ### 2.3 Pipeline Automatizado de Tratamento (`tratar_dados.py`)
-O tratamento dos dados brutos foi implementado no script [tratar_dados.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/tratar_dados.py) e executou as seguintes operações:
+O tratamento dos dados brutos foi implementado no script [tratar_dados.py](./tratar_dados.py) e executou as seguintes operações:
 1. **Deduplicação:** Remoção de 6 registros idênticos duplicados por webhook, estabilizando a base em 1.250 pedidos únicos.
 2. **Imputação de Nulos:** Preenchimento de 12 nulos em `desconto_percentual` com `0.0` e 8 nulos em `forma_pagamento` com a categoria formal `'Não Informado'`.
 3. **Higienização de Texto:** Remoção de espaços espúrios (`.strip()`) e uniformização de caixas (UFs em maiúsculas, regiões capitalizadas e a sigla `'PIX'` padronizada).
@@ -115,7 +115,7 @@ $$\text{margem\_bruta\_pct} = \left( \frac{\text{lucro\_bruto}}{\text{faturament
 
 ## 🏛️ SEÇÃO 3: ARQUITETURA DIMENSIONAL (DATA WAREHOUSE STAR SCHEMA)
 
-Para o Ciclo II, implementamos um Data Warehouse relacional formal persistido no banco SQLite [dw_grao_nobre.db](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/dw_grao_nobre.db) através do script [modelagem_dimensional.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/modelagem_dimensional.py).
+Para o Ciclo II, implementamos um Data Warehouse relacional formal persistido no banco SQLite [dw_grao_nobre.db](./dw_grao_nobre.db) através do script [modelagem_dimensional.py](./modelagem_dimensional.py).
 
 ### 3.1 Diagrama Entidade-Relacionamento do Esquema Estrela
 
@@ -238,7 +238,7 @@ O Data Warehouse abastece **5 KPIs Estratégicos** e **3 Métricas Calculadas Co
 | :--- | :--- | :--- |
 | **Porta Local de Execução** | `http://localhost:8501` | `http://localhost:8502` |
 | **Camada de Armazenamento** | Tabela analítica plana em CSV | Data Warehouse relacional SQLite em Esquema Estrela |
-| **Arquivo Executável** | [app_mvp.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_mvp.py) (11 KB) | [app_final.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_final.py) (26 KB) |
+| **Arquivo Executável** | [app_mvp.py](./app_mvp.py) (11 KB) | [app_final.py](./app_final.py) (26 KB) |
 | **Indicadores Apresentados** | 4 KPIs operacionais básicos | 5 KPIs estratégicos + 3 métricas calculadas complexas |
 | **Filtros Interativos** | 4 filtros básicos | 6 filtros multidimensionais simultâneos |
 | **Visualizações Gráficas** | 1 gráfico temporal + 1 gráfico comparativo | 4 visualizações completas (temporal com MoM, barras agrupadas de categorias, dispersão de margem vs desconto, e barras geográficas) |
@@ -253,16 +253,16 @@ O Data Warehouse abastece **5 KPIs Estratégicos** e **3 Métricas Calculadas Co
 
 | Requisito do Edital | Exigência Mínima | Atendimento no Projeto | Evidência / Artefato |
 | :--- | :--- | :---: | :--- |
-| **1. Base de Dados** | Mínimo ~1.000 linhas com datas e valores | **Superado** (1.256 linhas brutas / 1.250 tratadas) | [dados_vendas_cafes_tratado.csv](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/dados_vendas_cafes_tratado.csv) |
-| **2. Importação Estruturada** | Upload de arquivo ou leitura estruturada | **Superado** (Leitura do DW SQLite + Upload web dinâmico com tratamento) | [app_final.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_final.py) (Bloco 3) |
-| **3. Limpeza e Tratamento** | Deduplicação, nulos, tipagem e derivadas | **100% Conforme** (0 nulos residuais) | [tratar_dados.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/tratar_dados.py) |
-| **4. Modelagem Dimensional**| Fato x Dimensões formal | **100% Conforme** (Star Schema em SQLite) | [modelagem_dimensional.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/modelagem_dimensional.py) / [dw_grao_nobre.db](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/dw_grao_nobre.db) |
-| **5. KPIs Estratégicos** | Mínimo de 4 KPIs na versão final | **Superado** (5 KPIs estratégicos) | [app_final.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_final.py) (Bloco 6) |
+| **1. Base de Dados** | Mínimo ~1.000 linhas com datas e valores | **Superado** (1.256 linhas brutas / 1.250 tratadas) | [dados_vendas_cafes_tratado.csv](./dados_vendas_cafes_tratado.csv) |
+| **2. Importação Estruturada** | Upload de arquivo ou leitura estruturada | **Superado** (Leitura do DW SQLite + Upload web dinâmico com tratamento) | [app_final.py](./app_final.py) (Bloco 3) |
+| **3. Limpeza e Tratamento** | Deduplicação, nulos, tipagem e derivadas | **100% Conforme** (0 nulos residuais) | [tratar_dados.py](./tratar_dados.py) |
+| **4. Modelagem Dimensional**| Fato x Dimensões formal | **100% Conforme** (Star Schema em SQLite) | [modelagem_dimensional.py](./modelagem_dimensional.py) / [dw_grao_nobre.db](./dw_grao_nobre.db) |
+| **5. KPIs Estratégicos** | Mínimo de 4 KPIs na versão final | **Superado** (5 KPIs estratégicos) | [app_final.py](./app_final.py) (Bloco 6) |
 | **6. Métricas Calculadas** | Mínimo de 2 métricas derivadas | **Superado** (3 métricas complexas: MoM, Corrosão e LTV) | Fichas técnicas na Seção 4 deste relatório |
-| **7. Visualizações Gráficas**| 1 temporal, 2 comparativos/distribuição, 1 tabela, 1 área executiva | **100% Conforme** (Plotly interativo em abas) | [app_final.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_final.py) (Abas 1, 2 e 4) |
-| **8. Interatividade** | Filtros sincronizados e dinâmicos | **Superado** (6 filtros multidimensionais) | [app_final.py](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/app_final.py) (Bloco 3) |
+| **7. Visualizações Gráficas**| 1 temporal, 2 comparativos/distribuição, 1 tabela, 1 área executiva | **100% Conforme** (Plotly interativo em abas) | [app_final.py](./app_final.py) (Abas 1, 2 e 4) |
+| **8. Interatividade** | Filtros sincronizados e dinâmicos | **Superado** (6 filtros multidimensionais) | [app_final.py](./app_final.py) (Bloco 3) |
 | **9. Insights Acionáveis** | Pelo menos 3 insights comprovados matematicamente | **100% Conforme** (Evidência, impacto e decisão) | Seção 5 deste relatório / Aba 3 da aplicação |
-| **10. Defesa perante a Banca**| Roteiro e respostas para as 10 perguntas | **100% Conforme** | [ROTEIRO_APRESENTACAO_BANCA.md](file:///home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal/ROTEIRO_APRESENTACAO_BANCA.md) |
+| **10. Defesa perante a Banca**| Roteiro e respostas para as 10 perguntas | **100% Conforme** | [ROTEIRO_APRESENTACAO_BANCA.md](./ROTEIRO_APRESENTACAO_BANCA.md) |
 
 ---
 
@@ -298,7 +298,7 @@ Abaixo encontra-se o roteiro técnico detalhado para inicializar, preparar o amb
 #### 1. Acesso à Raiz do Projeto
 Abra o terminal do sistema operacional e navegue até a pasta do projeto:
 ```bash
-cd /home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal
+cd <diretorio-do-projeto>
 ```
 
 #### 2. Criação e Ativação do Ambiente Virtual (`.venv`)
@@ -363,13 +363,13 @@ Para demonstrar ao vivo perante a banca examinadora a evolução do MVP para a V
 
 1. **Terminal 1 (MVP de Outubro):**
    ```bash
-   cd /home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal
+   cd <diretorio-do-projeto>
    source .venv/bin/activate
    streamlit run app_mvp.py --server.port 8501
    ```
 2. **Terminal 2 (Versão Final de Novembro):**
    ```bash
-   cd /home/stragnolli/codigo/faculdade/inteligencia_negocios/projetoFinal
+   cd <diretorio-do-projeto>
    source .venv/bin/activate
    streamlit run app_final.py --server.port 8502
    ```
