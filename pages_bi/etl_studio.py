@@ -5,6 +5,7 @@ auditoria de completude e publicação de novos dashboards (Camada Ouro).
 Não exibe KPIs nem filtros do Dashboard Executivo.
 """
 
+import json
 import pandas as pd
 import streamlit as st
 
@@ -15,6 +16,9 @@ from etl_core.normalizadores import executar_pipeline_etl_automatico
 from etl_core.publicacao import publicar_dashboard
 
 
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
 def _inicializar_estado_etl():
     """Inicializa variáveis isoladas do Estúdio de ETL na sessão."""
     defaults = {
@@ -23,12 +27,15 @@ def _inicializar_estado_etl():
         "etl_df_prata_final": None,
         "etl_logs_auto": [],
         "etl_nome_fonte": None,
+        "etl_df_secundario_base": None,
         "etl_df_secundario": None,
         "etl_nome_secundaria": None,
         "etl_chave_join": None,
         "etl_regra_pendente": None,
         "etl_ultimo_publicado": None,
         "etl_nome_dashboard_input": "",
+        "etl_remover_duplicatas": True,
+        "etl_duplicatas_detectadas": 0,
     }
     for chave, valor in defaults.items():
         if chave not in st.session_state:
@@ -61,35 +68,99 @@ def _inicializar_estado_etl():
         ]
 
 
-def _ler_arquivo_upload(arquivo, key_aba: str) -> pd.DataFrame:
-    """Lê arquivo CSV (com detecção de delimitador/encoding) ou Excel multi-abas."""
-    if arquivo.name.lower().endswith(".csv"):
-        for sep, enc in [(",", "utf-8"), (";", "utf-8"), (";", "latin1"), (",", "latin1")]:
-            try:
-                arquivo.seek(0)
-                df = pd.read_csv(arquivo, sep=sep, encoding=enc)
-                if df.shape[1] > 1:
-                    return df
-            except Exception:
-                continue
-        arquivo.seek(0)
-        return pd.read_csv(arquivo, sep=None, engine="python")
+def _resumir_tipo_dtype(dtype) -> str:
+    """Converte o dtype do pandas em um rótulo amigável em português (U3)."""
+    s = str(dtype).lower()
+    if "int" in s:
+        return "inteiro"
+    if "float" in s:
+        return "decimal"
+    if "datetime" in s or "date" in s:
+        return "data"
+    if "bool" in s:
+        return "booleano"
+    return "texto"
 
-    excel_file = pd.ExcelFile(arquivo)
-    abas = excel_file.sheet_names
-    aba_escolhida = abas[0]
-    if len(abas) > 1:
-        aba_escolhida = st.selectbox(
-            f"Aba de '{arquivo.name}':",
-            abas,
-            key=key_aba,
-        )
-    return pd.read_excel(arquivo, sheet_name=aba_escolhida)
+
+def _ler_arquivo_upload(arquivo, key_aba: str) -> pd.DataFrame:
+    """
+    Valida (U4) e lê arquivo CSV (com detecção de delimitador/encoding U5)
+    ou Excel multi-abas (U2), levantando ValueError amigável em caso de erro.
+    """
+    nome_lower = arquivo.name.lower()
+    if not (nome_lower.endswith(".csv") or nome_lower.endswith(".xlsx")):
+        raise ValueError(f"Formato não suportado ('{arquivo.name}'). Envie apenas arquivos .csv ou .xlsx.")
+
+    tamanho = getattr(arquivo, "size", None)
+    if tamanho == 0:
+        raise ValueError(f"O arquivo '{arquivo.name}' está vazio (0 bytes).")
+    if tamanho is not None and tamanho > MAX_UPLOAD_BYTES:
+        raise ValueError(f"O arquivo '{arquivo.name}' excede o limite de 50 MB.")
+
+    try:
+        if nome_lower.endswith(".csv"):
+            df = None
+            for sep, enc in [
+                (",", "utf-8"),
+                (";", "utf-8"),
+                ("\t", "utf-8"),
+                (";", "latin1"),
+                (",", "latin1"),
+                (";", "cp1252"),
+            ]:
+                try:
+                    arquivo.seek(0)
+                    cand = pd.read_csv(arquivo, sep=sep, encoding=enc)
+                    if cand.shape[1] > 1:
+                        df = cand
+                        break
+                except Exception:
+                    continue
+            if df is None:
+                arquivo.seek(0)
+                df = pd.read_csv(arquivo, sep=None, engine="python")
+        else:
+            arquivo.seek(0)
+            excel_file = pd.ExcelFile(arquivo)
+            abas = excel_file.sheet_names
+            if not abas:
+                raise ValueError(f"O arquivo Excel '{arquivo.name}' não possui abas válidas.")
+            aba_escolhida = abas[0]
+            if len(abas) > 1:
+                aba_escolhida = st.selectbox(
+                    f"Aba de '{arquivo.name}':",
+                    abas,
+                    key=key_aba,
+                )
+            df = pd.read_excel(arquivo, sheet_name=aba_escolhida)
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Arquivo '{arquivo.name}' corrompido ou ilegível: {exc}") from exc
+
+    if df is None or df.empty or df.shape[1] == 0:
+        raise ValueError(f"O arquivo '{arquivo.name}' não contém dados tabulares válidos (0 linhas ou 0 colunas).")
+
+    return df
+
+
+def _renderizar_previa_upload(df_lido: pd.DataFrame, nome_arquivo: str):
+    """Exibe prévia das 5 primeiras linhas, dimensões e tipos inferidos antes de confirmar (U3)."""
+    with st.expander(f"👁️ Prévia: {nome_arquivo} ({len(df_lido):,} × {len(df_lido.columns)})", expanded=True):
+        st.caption(f"**Dimensões:** {len(df_lido):,} linhas × {len(df_lido.columns)} colunas")
+        st.dataframe(df_lido.head(5), use_container_width=True, height=160)
+        tipos_str = " · ".join(f"`{col}` ({_resumir_tipo_dtype(dt)})" for col, dt in df_lido.dtypes.items())
+        st.caption(f"**Tipos inferidos:** {tipos_str}")
 
 
 def _carregar_fonte_principal(df_bruto: pd.DataFrame, nome_fonte: str):
     """Registra a Camada Bronze intacta e executa o pipeline automático para a Prata Base."""
-    df_prata, logs = executar_pipeline_etl_automatico(df_bruto)
+    duplicadas_qtd = int(df_bruto.duplicated().sum())
+    st.session_state.etl_duplicatas_detectadas = duplicadas_qtd
+    df_prata, logs = executar_pipeline_etl_automatico(
+        df_bruto,
+        remover_duplicatas=st.session_state.etl_remover_duplicatas,
+    )
     st.session_state.etl_df_bronze = df_bruto.copy()
     st.session_state.etl_df_prata_base = df_prata.copy()
     st.session_state.etl_df_prata_final = df_prata.copy()
@@ -113,16 +184,36 @@ def _carregar_fonte_principal(df_bruto: pd.DataFrame, nome_fonte: str):
     )
 
 
+def _reexecutar_etl_automatico_principal():
+    """Re-executa o pipeline automático na Camada Bronze respeitando a escolha de duplicatas (E9)."""
+    df_bronze = st.session_state.etl_df_bronze
+    if df_bronze is None:
+        return
+    df_prata, logs = executar_pipeline_etl_automatico(
+        df_bronze,
+        remover_duplicatas=st.session_state.etl_remover_duplicatas,
+    )
+    st.session_state.etl_df_prata_base = df_prata.copy()
+    st.session_state.etl_logs_auto = logs
+    _recomputar_prata_final()
+
+
 def _recomputar_prata_final():
     """
-    Recalcula deterministicamente a Prata Final a partir da Prata Base + Regras Ativas.
+    Recalcula deterministicamente a Prata Final (e Secundária, se vinculada) a partir da Prata Base + Regras Ativas (R4).
     Evita reaplicação cumulativa destrutiva sobre dados já transformados.
     """
     df_base = st.session_state.etl_df_prata_base
-    if df_base is None:
-        return
-    df_final, _ = st.session_state.etl_motor_regras.aplicar_todas(df_base)
-    st.session_state.etl_df_prata_final = df_final
+    if df_base is not None:
+        nome_pri = st.session_state.etl_nome_fonte or "todas"
+        df_final, _ = st.session_state.etl_motor_regras.aplicar_todas(df_base, nome_fonte=nome_pri)
+        st.session_state.etl_df_prata_final = df_final
+
+    df_sec_base = st.session_state.etl_df_secundario_base
+    if df_sec_base is not None:
+        nome_sec = st.session_state.etl_nome_secundaria or "todas"
+        df_sec_final, _ = st.session_state.etl_motor_regras.aplicar_todas(df_sec_base, nome_fonte=nome_sec)
+        st.session_state.etl_df_secundario = df_sec_final
 
 
 def _detectar_chave_join(df_pri: pd.DataFrame, df_sec: pd.DataFrame) -> tuple[str, str] | None:
@@ -175,10 +266,14 @@ def _renderizar_sidebar(relatorio_completude: list[dict] | None):
             key="up_etl_principal",
         )
         if arq_principal is not None:
-            df_lido = _ler_arquivo_upload(arq_principal, key_aba="aba_etl_pri")
-            if st.button("⚙️ Carregar no Estúdio", type="primary", use_container_width=True):
-                _carregar_fonte_principal(df_lido, arq_principal.name)
-                st.rerun()
+            try:
+                df_lido = _ler_arquivo_upload(arq_principal, key_aba="aba_etl_pri")
+                _renderizar_previa_upload(df_lido, arq_principal.name)
+                if st.button("⚙️ Carregar no Estúdio", type="primary", use_container_width=True):
+                    _carregar_fonte_principal(df_lido, arq_principal.name)
+                    st.rerun()
+            except ValueError as err:
+                st.error(f"❌ {err}")
 
         arq_sec = st.file_uploader(
             "Fonte Secundária para Join (opcional):",
@@ -186,25 +281,79 @@ def _renderizar_sidebar(relatorio_completude: list[dict] | None):
             key="up_etl_secundaria",
         )
         if arq_sec is not None:
-            df_sec_lido = _ler_arquivo_upload(arq_sec, key_aba="aba_etl_sec")
-            if st.button("🔗 Vincular Fonte Secundária", use_container_width=True):
-                df_sec_trat, _ = executar_pipeline_etl_automatico(df_sec_lido)
-                st.session_state.etl_df_secundario = df_sec_trat
-                st.session_state.etl_nome_secundaria = arq_sec.name
-                st.rerun()
+            try:
+                df_sec_lido = _ler_arquivo_upload(arq_sec, key_aba="aba_etl_sec")
+                _renderizar_previa_upload(df_sec_lido, arq_sec.name)
+                if st.button("🔗 Vincular Fonte Secundária", use_container_width=True):
+                    df_sec_trat, _ = executar_pipeline_etl_automatico(df_sec_lido)
+                    st.session_state.etl_df_secundario_base = df_sec_trat.copy()
+                    st.session_state.etl_df_secundario = df_sec_trat.copy()
+                    st.session_state.etl_nome_secundaria = arq_sec.name
+                    _recomputar_prata_final()
+                    st.rerun()
+            except ValueError as err:
+                st.error(f"❌ {err}")
+
+        # U6: Gerenciar fontes carregadas (listar, renomear, substituir, remover)
+        if st.session_state.etl_df_prata_final is not None or st.session_state.etl_df_secundario is not None:
+            with st.expander("📂 Gerenciar Fontes Carregadas (U6)", expanded=False):
+                st.caption("Para substituir uma fonte, envie um novo arquivo acima.")
+                if st.session_state.etl_df_prata_final is not None:
+                    st.markdown(f"**Principal:** `{st.session_state.etl_nome_fonte}` ({len(st.session_state.etl_df_prata_final):,} linhas)")
+                    novo_nome_pri = st.text_input(
+                        "Renomear Principal:",
+                        value=st.session_state.etl_nome_fonte or "",
+                        key="u6_ren_pri",
+                    )
+                    c_u1, c_u2 = st.columns(2)
+                    if c_u1.button("✏️ Salvar", key="u6_btn_ren_pri", use_container_width=True):
+                        if novo_nome_pri.strip():
+                            st.session_state.etl_nome_fonte = novo_nome_pri.strip()
+                            st.rerun()
+                    if c_u2.button("🗑️ Remover", key="u6_btn_rem_pri", use_container_width=True):
+                        st.session_state.etl_df_bronze = None
+                        st.session_state.etl_df_prata_base = None
+                        st.session_state.etl_df_prata_final = None
+                        st.session_state.etl_logs_auto = []
+                        st.session_state.etl_nome_fonte = None
+                        st.session_state.etl_duplicatas_detectadas = 0
+                        st.session_state.etl_regra_pendente = None
+                        st.rerun()
+
+                if st.session_state.etl_df_secundario is not None:
+                    st.markdown("---")
+                    st.markdown(f"**Secundária:** `{st.session_state.etl_nome_secundaria}` ({len(st.session_state.etl_df_secundario):,} linhas)")
+                    novo_nome_sec = st.text_input(
+                        "Renomear Secundária:",
+                        value=st.session_state.etl_nome_secundaria or "",
+                        key="u6_ren_sec",
+                    )
+                    c_s1, c_s2 = st.columns(2)
+                    if c_s1.button("✏️ Salvar", key="u6_btn_ren_sec", use_container_width=True):
+                        if novo_nome_sec.strip():
+                            st.session_state.etl_nome_secundaria = novo_nome_sec.strip()
+                            st.rerun()
+                    if c_s2.button("🗑️ Remover", key="u6_btn_rem_sec", use_container_width=True):
+                        st.session_state.etl_df_secundario_base = None
+                        st.session_state.etl_df_secundario = None
+                        st.session_state.etl_nome_secundaria = None
+                        st.session_state.etl_chave_join = None
+                        st.rerun()
 
         with st.expander("🧪 Cenários Rápidos de Teste", expanded=st.session_state.etl_df_prata_final is None):
             if st.button("📦 vendas_outubro.csv + cidades.xlsx", use_container_width=True):
                 df_sujo = pd.read_csv("dados_teste/vendas_outubro.csv", sep=";", encoding="utf-8")
                 df_cid = pd.read_excel("dados_teste/cidades.xlsx", sheet_name="Regioes")
                 df_cid_trat, _ = executar_pipeline_etl_automatico(df_cid)
-                st.session_state.etl_df_secundario = df_cid_trat
+                st.session_state.etl_df_secundario_base = df_cid_trat.copy()
+                st.session_state.etl_df_secundario = df_cid_trat.copy()
                 st.session_state.etl_nome_secundaria = "cidades.xlsx (Regioes)"
                 _carregar_fonte_principal(df_sujo, "vendas_outubro.csv")
                 st.rerun()
 
             if st.button("✨ vendas_limpo.csv", use_container_width=True):
                 df_limpo = pd.read_csv("dados_teste/vendas_limpo.csv", sep=",", encoding="utf-8")
+                st.session_state.etl_df_secundario_base = None
                 st.session_state.etl_df_secundario = None
                 st.session_state.etl_nome_secundaria = None
                 _carregar_fonte_principal(df_limpo, "vendas_limpo.csv")
@@ -212,6 +361,7 @@ def _renderizar_sidebar(relatorio_completude: list[dict] | None):
 
             if st.button("⚠️ vendas_invalido_faltando_campos.csv", use_container_width=True):
                 df_inv = pd.read_csv("dados_teste/vendas_invalido_faltando_campos.csv", sep=",", encoding="utf-8")
+                st.session_state.etl_df_secundario_base = None
                 st.session_state.etl_df_secundario = None
                 st.session_state.etl_nome_secundaria = None
                 _carregar_fonte_principal(df_inv, "vendas_invalido_faltando_campos.csv")
@@ -313,7 +463,8 @@ def _renderizar_onboarding():
                 df_sujo = pd.read_csv("dados_teste/vendas_outubro.csv", sep=";", encoding="utf-8")
                 df_cid = pd.read_excel("dados_teste/cidades.xlsx", sheet_name="Regioes")
                 df_cid_trat, _ = executar_pipeline_etl_automatico(df_cid)
-                st.session_state.etl_df_secundario = df_cid_trat
+                st.session_state.etl_df_secundario_base = df_cid_trat.copy()
+                st.session_state.etl_df_secundario = df_cid_trat.copy()
                 st.session_state.etl_nome_secundaria = "cidades.xlsx (Regioes)"
                 _carregar_fonte_principal(df_sujo, "vendas_outubro.csv")
                 st.rerun()
@@ -324,6 +475,7 @@ def _renderizar_onboarding():
             st.caption("`vendas_limpo.csv` — dados já padronizados com região e vendedor para validação rápida.")
             if st.button("Carregar Vendas Limpo", key="onb_limpo", use_container_width=True):
                 df_limpo = pd.read_csv("dados_teste/vendas_limpo.csv", sep=",", encoding="utf-8")
+                st.session_state.etl_df_secundario_base = None
                 st.session_state.etl_df_secundario = None
                 st.session_state.etl_nome_secundaria = None
                 _carregar_fonte_principal(df_limpo, "vendas_limpo.csv")
@@ -335,6 +487,7 @@ def _renderizar_onboarding():
             st.caption("`vendas_invalido_faltando_campos.csv` — demonstra bloqueio transparente na análise de completude.")
             if st.button("Carregar Base Inválida", key="onb_invalido", use_container_width=True):
                 df_inv = pd.read_csv("dados_teste/vendas_invalido_faltando_campos.csv", sep=",", encoding="utf-8")
+                st.session_state.etl_df_secundario_base = None
                 st.session_state.etl_df_secundario = None
                 st.session_state.etl_nome_secundaria = None
                 _carregar_fonte_principal(df_inv, "vendas_invalido_faltando_campos.csv")
@@ -458,8 +611,9 @@ def _renderizar_subaba_copilot(df_final: pd.DataFrame, relatorio_completude: lis
         else:
             for r in regras:
                 ativa = r.get("ativa", True)
+                fonte_tag = r.get("fonte", "todas")
                 c_r1, c_r2, c_r3, c_r4 = st.columns([3, 0.7, 0.7, 0.7])
-                c_r1.markdown(f"{'🟢' if ativa else '⏸️'} **{r['nome']}** (`{r['tipo']}`)")
+                c_r1.markdown(f"{'🟢' if ativa else '⏸️'} **{r['nome']}** (`{r['tipo']}` · *{fonte_tag}*)")
                 if c_r2.button("⏯️", key=f"tgl_{r['id']}", help="Ativar/Pausar"):
                     st.session_state.etl_motor_regras.alternar_status_regra(r["id"])
                     _recomputar_prata_final()
@@ -487,6 +641,21 @@ def _renderizar_subaba_engenharia(df_bronze: pd.DataFrame, df_final: pd.DataFram
 
     st.markdown("---")
     st.subheader("📋 Log de Transformações Automáticas (E1 a E9)")
+
+    # E9: Sinalização de duplicatas com escolha explícita do usuário
+    dup_qtd = st.session_state.etl_duplicatas_detectadas
+    if dup_qtd > 0:
+        st.warning(f"⚠️ **E9 — Duplicatas detectadas na camada bruta:** {dup_qtd} linha(s) idêntica(s) encontrada(s).")
+        remover_dup = st.checkbox(
+            f"Remover {dup_qtd} linha(s) duplicada(s) da camada Prata",
+            value=st.session_state.etl_remover_duplicatas,
+            key="chk_e9_remover_dup",
+        )
+        if remover_dup != st.session_state.etl_remover_duplicatas:
+            st.session_state.etl_remover_duplicatas = remover_dup
+            _reexecutar_etl_automatico_principal()
+            st.rerun()
+
     logs = st.session_state.etl_logs_auto
     if logs:
         cols_log = st.columns(3)
@@ -513,13 +682,35 @@ def _renderizar_subaba_engenharia(df_bronze: pd.DataFrame, df_final: pd.DataFram
     c_m1, c_m2 = st.columns([1.4, 1.0])
 
     with c_m1:
+        # R4: Escopo de aplicação (fonte específica ou todas as fontes)
+        opcoes_fonte = ["todas"]
+        if st.session_state.etl_nome_fonte:
+            opcoes_fonte.append(st.session_state.etl_nome_fonte)
+        if st.session_state.etl_nome_secundaria:
+            opcoes_fonte.append(st.session_state.etl_nome_secundaria)
+
+        escopo_fonte = st.selectbox(
+            "Aplicar regra em (R4):",
+            opcoes_fonte,
+            format_func=lambda f: "Todas as fontes carregadas" if f == "todas" else f"Somente: {f}",
+            key="man_escopo_fonte",
+        )
+
+        # Colunas disponíveis de acordo com o escopo escolhido
+        if escopo_fonte == st.session_state.etl_nome_secundaria and st.session_state.etl_df_secundario is not None:
+            cols_disponiveis = list(st.session_state.etl_df_secundario.columns)
+        elif escopo_fonte == "todas" and st.session_state.etl_df_secundario is not None:
+            cols_disponiveis = list(dict.fromkeys(list(df_final.columns) + list(st.session_state.etl_df_secundario.columns)))
+        else:
+            cols_disponiveis = list(df_final.columns)
+
         tipo_regra = st.selectbox(
             "Tipo de Operação:",
             ["preencher_nulos", "mapear_valor", "renomear_coluna", "coluna_calculada", "filtrar_linhas", "converter_tipo"],
             key="man_tipo_regra",
         )
         nome_r = st.text_input("Nome da Regra:", value=f"Regra {tipo_regra}", key="man_nome_regra")
-        col_alvo = st.selectbox("Coluna Alvo:", list(df_final.columns), key="man_col_alvo")
+        col_alvo = st.selectbox("Coluna Alvo:", cols_disponiveis, key="man_col_alvo")
         params = {"coluna": col_alvo}
 
         if tipo_regra == "preencher_nulos":
@@ -532,7 +723,7 @@ def _renderizar_subaba_engenharia(df_bronze: pd.DataFrame, df_final: pd.DataFram
         elif tipo_regra == "renomear_coluna":
             params = {"de": col_alvo, "para": st.text_input("Novo nome:", key="man_ren")}
         elif tipo_regra == "coluna_calculada":
-            col_b = st.selectbox("Segunda Coluna:", list(df_final.columns), key="man_col_b")
+            col_b = st.selectbox("Segunda Coluna:", cols_disponiveis, key="man_col_b")
             op = st.selectbox("Operação:", ["*", "+", "-", "/"], key="man_op")
             nova_c = st.text_input("Nome da Nova Coluna:", value="nova_metrica", key="man_nova_c")
             params = {"nome_coluna": nova_c, "coluna_a": col_alvo, "operacao": op, "coluna_b": col_b}
@@ -543,9 +734,14 @@ def _renderizar_subaba_engenharia(df_bronze: pd.DataFrame, df_final: pd.DataFram
             params["tipo_alvo"] = st.selectbox("Tipo Alvo:", ["inteiro", "decimal", "data", "texto"], key="man_conv")
 
         if st.button("➕ Adicionar e Aplicar Regra Manual", type="primary"):
-            st.session_state.etl_motor_regras.adicionar_regra(tipo_regra, nome_r, params)
+            st.session_state.etl_motor_regras.adicionar_regra(
+                tipo_regra,
+                nome_r,
+                params,
+                fonte=escopo_fonte,
+            )
             _recomputar_prata_final()
-            st.success(f"Regra '{nome_r}' aplicada!")
+            st.success(f"Regra '{nome_r}' aplicada em '{escopo_fonte}'!")
             st.rerun()
 
     with c_m2:
@@ -585,6 +781,35 @@ def _renderizar_subaba_completude(df_final: pd.DataFrame, relatorio_completude: 
             df_vendas=df_final,
             df_secundario=df_sec,
             chave_join=chave_join,
+        )
+
+    # C6: Exportação do Relatório de Completude (CSV e JSON)
+    if relatorio_completude:
+        df_relatorio = pd.DataFrame(relatorio_completude)
+        csv_rel = df_relatorio.to_csv(index=False, sep=";").encode("utf-8-sig")
+        json_rel = json.dumps(
+            {
+                "fonte_principal": st.session_state.etl_nome_fonte,
+                "fonte_secundaria": st.session_state.etl_nome_secundaria,
+                "indicadores": relatorio_completude,
+            },
+            indent=2,
+            ensure_ascii=False,
+        ).encode("utf-8")
+        c_exp1, c_exp2, _ = st.columns([1.2, 1.2, 2])
+        c_exp1.download_button(
+            "📥 Exportar Completude (.CSV)",
+            data=csv_rel,
+            file_name="relatorio_completude_bi.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+        c_exp2.download_button(
+            "📥 Exportar Completude (.JSON)",
+            data=json_rel,
+            file_name="relatorio_completude_bi.json",
+            mime="application/json",
+            use_container_width=True,
         )
 
     for item in relatorio_completude:

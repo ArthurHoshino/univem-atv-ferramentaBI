@@ -231,11 +231,14 @@ def normalizar_data(val, preferencia_brasil=True):
     return pd.NaT
 
 
-def executar_pipeline_etl_automatico(df_bruto: pd.DataFrame) -> tuple[pd.DataFrame, list[dict]]:
+def executar_pipeline_etl_automatico(
+    df_bruto: pd.DataFrame,
+    remover_duplicatas: bool = True,
+) -> tuple[pd.DataFrame, list[dict]]:
     """
     Executa o conjunto de regras pré-estabelecidas (automáticas) sobre um DataFrame:
     E1 (Datas), E2 (Moedas/Números), E3 (Textos), E4 (Colunas), E5 (Nulos),
-    E6 (Tipos), E7 (Log), E8 (Mojibake) e E9 (Detecção de Duplicatas).
+    E6 (Tipos), E7 (Log), E8 (Mojibake) e E9 (Detecção/Remoção opcional de Duplicatas).
     """
     log_transformacoes = []
     df = df_bruto.copy()
@@ -265,17 +268,26 @@ def executar_pipeline_etl_automatico(df_bruto: pd.DataFrame) -> tuple[pd.DataFra
         })
     df.columns = colunas_finais
     
-    # E9: Detecção de Duplicatas
+    # E9: Detecção de Duplicatas (com opção de escolha do usuário)
     duplicadas_qtd = int(df.duplicated().sum())
     if duplicadas_qtd > 0:
-        df = df.drop_duplicates().reset_index(drop=True)
-        log_transformacoes.append({
-            'regra': 'E9 - Remoção de Linhas Duplicadas',
-            'detalhe': f'{duplicadas_qtd} linhas idênticas detectadas e removidas.',
-            'exemplo_antes': f'{linhas_iniciais} linhas',
-            'exemplo_depois': f'{len(df)} linhas',
-            'qtd_alterada': duplicadas_qtd
-        })
+        if remover_duplicatas:
+            df = df.drop_duplicates().reset_index(drop=True)
+            log_transformacoes.append({
+                'regra': 'E9 - Remoção de Linhas Duplicadas',
+                'detalhe': f'{duplicadas_qtd} linha(s) idêntica(s) detectada(s) e removida(s) conforme escolha do usuário.',
+                'exemplo_antes': f'{linhas_iniciais} linhas',
+                'exemplo_depois': f'{len(df)} linhas',
+                'qtd_alterada': duplicadas_qtd
+            })
+        else:
+            log_transformacoes.append({
+                'regra': 'E9 - Linhas Duplicadas Detectadas (Mantidas)',
+                'detalhe': f'{duplicadas_qtd} linha(s) idêntica(s) sinalizada(s) e mantida(s) por escolha do usuário.',
+                'exemplo_antes': f'{linhas_iniciais} linhas',
+                'exemplo_depois': f'{len(df)} linhas (sem remoção)',
+                'qtd_alterada': duplicadas_qtd
+            })
         
     # Processamento célula a célula inteligente por coluna
     for col in df.columns:
